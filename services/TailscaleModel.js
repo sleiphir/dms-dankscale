@@ -162,9 +162,28 @@ function groupMullvadByCountry(devices) {
     }).sort(byName);
 }
 
+function compactName(value) {
+    return (value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function serverAliases(hostName) {
+    const name = (hostName || "").toLowerCase();
+    const short = name.replace(/-wg-/, "-");
+    return [name, short].reduce((aliases, value) =>
+        aliases.concat(compactName(value), compactName(value.replace(/-0+(?=\d+$)/, "-"))), []);
+}
+
 function matchesServer(node, needle) {
-    return (node.dnsName || "").toLowerCase().startsWith(needle)
-        || [node.hostName].concat(node.ips || []).some(value => (value || "").toLowerCase().includes(needle));
+    if ((node.dnsName || "").toLowerCase().startsWith(needle))
+        return true;
+    if (/^[\d.]*\.[\d.]*$/.test(needle) || needle.includes(":"))
+        return (node.ips || []).some(ip => ip.toLowerCase().includes(needle));
+    const compact = compactName(needle);
+    return compact !== "" && serverAliases(node.hostName).some(alias => alias.includes(compact));
+}
+
+function countrySummary(country) {
+    return { id: country.id, code: country.code, name: country.name, flag: country.flag };
 }
 
 function countryRow(country) {
@@ -172,12 +191,12 @@ function countryRow(country) {
 }
 
 function cityRow(country, city, nested) {
-    return { id: "city:" + city.id, kind: "city", country: country, city: city, place: city, nested: nested };
+    return { id: "city:" + city.id, kind: "city", country: countrySummary(country), place: city, nested: nested };
 }
 
 function serverRow(country, city, node) {
     const place = { name: node.hostName, nodes: [node], best: node };
-    return { id: "server:" + node.id, kind: "server", country: country, city: city, place: place, nested: false };
+    return { id: "server:" + node.id, kind: "server", country: countrySummary(country), cityName: city.name, place: place, nested: false };
 }
 
 function countryRows(country) {
@@ -244,7 +263,7 @@ function locationSubtitle(row, active) {
     if (row.kind === "best")
         parts.push("Recommended server in " + row.country.name);
     else if (row.kind === "server")
-        parts.push([row.city.name, row.country.name].join(", "));
+        parts.push([row.cityName, row.country.name].join(", "));
     else if (row.kind === "city")
         parts.push(...(row.nested ? [servers] : [row.country.name, servers]));
     else
