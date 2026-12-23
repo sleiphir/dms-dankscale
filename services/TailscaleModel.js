@@ -163,27 +163,53 @@ function groupMullvadByCountry(devices) {
 }
 
 function matchesServer(node, needle) {
-    return [node.hostName, node.dnsName].concat(node.ips || [])
-        .some(value => (value || "").toLowerCase().includes(needle));
+    return (node.dnsName || "").toLowerCase().startsWith(needle)
+        || [node.hostName].concat(node.ips || []).some(value => (value || "").toLowerCase().includes(needle));
+}
+
+function countryRow(country) {
+    return { id: "country:" + country.id, kind: "country", country: country, place: country };
+}
+
+function cityRow(country, city, nested) {
+    return { id: "city:" + city.id, kind: "city", country: country, city: city, place: city, nested: nested };
+}
+
+function serverRow(country, city, node) {
+    const place = { name: node.hostName, nodes: [node], best: node };
+    return { id: "server:" + node.id, kind: "server", country: country, city: city, place: place, nested: false };
+}
+
+function countryRows(country) {
+    const best = { id: "best:" + country.id, kind: "best", country: country, place: country, nested: true };
+    return [best].concat(country.cities.map(city => cityRow(country, city, true)));
 }
 
 function searchMullvad(countries, query) {
     const needle = (query || "").trim().toLowerCase();
-    if (!needle)
-        return countries.map(country => ({ id: "country:" + country.id, kind: "country", country: country }));
+    if (!needle || (needle.length > 2 && "mullvad".startsWith(needle)))
+        return countries.map(countryRow);
     const rows = [];
     const cities = [];
+    const servers = [];
     for (const country of countries) {
         if (country.name.toLowerCase().includes(needle) || country.code.toLowerCase() === needle) {
-            rows.push({ id: "country:" + country.id, kind: "country", country: country });
+            rows.push(countryRow(country));
             continue;
         }
         for (const city of country.cities) {
-            if (city.name.toLowerCase().includes(needle) || city.nodes.some(node => matchesServer(node, needle)))
-                cities.push({ id: "city:" + city.id, kind: "city", country: country, city: city });
+            if (city.name.toLowerCase().includes(needle)) {
+                cities.push(cityRow(country, city, false));
+                continue;
+            }
+            for (const node of city.nodes) {
+                if (matchesServer(node, needle))
+                    servers.push(serverRow(country, city, node));
+            }
         }
     }
-    return rows.concat(cities);
+    servers.sort((a, b) => byName(a.place, b.place));
+    return rows.concat(cities, servers);
 }
 
 function expandMullvadRows(rows, countryId) {
@@ -192,10 +218,40 @@ function expandMullvadRows(rows, countryId) {
         result.push(row);
         if (row.kind === "country" && row.country.id === countryId && row.country.cities.length > 1) {
             for (const city of row.country.cities)
-                result.push({ id: "city:" + city.id, kind: "city", country: row.country, city: city, nested: true });
+                result.push(cityRow(row.country, city, true));
         }
     }
     return result;
+}
+
+function hasCities(row) {
+    return row.kind === "country" && row.country.cities.length > 1;
+}
+
+function isLocationSelected(row, active) {
+    return row.kind !== "best" && !!active && row.place.nodes.some(node => node.id === active.id);
+}
+
+function canActivateLocation(row, active) {
+    return hasCities(row) || isLocationSelected(row, active) || !!row.place.best?.online;
+}
+
+function locationSubtitle(row, active) {
+    if (isLocationSelected(row, active))
+        return row.kind === "server" ? "Connected" : "Connected via " + active.hostName;
+    const servers = countLabel(row.place.nodes.length, "server", "servers");
+    const parts = [];
+    if (row.kind === "best")
+        parts.push("Recommended server in " + row.country.name);
+    else if (row.kind === "server")
+        parts.push([row.city.name, row.country.name].join(", "));
+    else if (row.kind === "city")
+        parts.push(...(row.nested ? [servers] : [row.country.name, servers]));
+    else
+        parts.push(hasCities(row) ? countLabel(row.country.cities.length, "city", "cities") : row.country.cities[0].name, servers);
+    if (!row.place.best?.online)
+        parts.push("offline");
+    return parts.join(" • ");
 }
 
 function countLabel(count, singular, plural) {

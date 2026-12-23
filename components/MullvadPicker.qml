@@ -13,8 +13,7 @@ FocusScope {
     readonly property var countries: TailscaleService.mullvadCountries
     readonly property var country: countryId ? (countries.find(c => c.id === countryId) ?? null) : null
     readonly property var rows: country
-        ? [{ id: "best:" + country.id, kind: "best", country: country }].concat(country.cities.map(city =>
-            ({ id: "city:" + city.id, kind: "city", country: country, city: city })))
+        ? Model.countryRows(country)
         : Model.searchMullvad(countries, search.text)
 
     function reset(query) {
@@ -47,10 +46,6 @@ FocusScope {
     }
 
     function openCountry(target) {
-        if (target.cities.length === 1) {
-            TailscaleService.selectExitNode(target.best);
-            return;
-        }
         countryId = target.id;
         list.resetPosition();
         picker.forceActiveFocus();
@@ -59,15 +54,10 @@ FocusScope {
     function activate(row) {
         if (!row)
             return;
-        if (row.kind === "country")
+        if (Model.hasCities(row))
             openCountry(row.country);
         else
-            TailscaleService.selectExitNode(row.kind === "best" ? row.country.best : row.city.best);
-    }
-
-    function containsActive(nodes) {
-        const active = TailscaleService.activeMullvadNode;
-        return !!active && nodes.some(node => node.id === active.id);
+            TailscaleService.toggleMullvadLocation(row);
     }
 
     function handleKeys(event) {
@@ -83,7 +73,7 @@ FocusScope {
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             activate(list.currentIndex < 0 ? rows[0] : rows[list.currentIndex]);
         } else if (event.key === Qt.Key_Right && countryId === "" && list.currentIndex >= 0
-                && rows[list.currentIndex].kind === "country") {
+                && Model.hasCities(rows[list.currentIndex])) {
             activate(rows[list.currentIndex]);
         } else if (event.key === Qt.Key_Left && countryId !== "") {
             goBack();
@@ -211,31 +201,17 @@ FocusScope {
 
             required property var modelData
             required property int index
-            readonly property var place: modelData.kind === "city" ? modelData.city : modelData.country
-            readonly property bool insideCountry: picker.country !== null
 
             width: ListView.view.width
+            enabled: Model.canActivateLocation(modelData, TailscaleService.activeMullvadNode)
             highlighted: index === list.currentIndex
-            selected: modelData.kind !== "best" && picker.containsActive(place.nodes)
-            dimmed: !place.best?.online
-            leadingText: modelData.kind === "country" || (modelData.kind === "city" && !insideCountry) ? modelData.country.flag : ""
-            leadingIcon: modelData.kind === "best" ? "bolt" : (modelData.kind === "city" ? "location_on" : "public")
-            trailingIcon: modelData.kind === "country" && modelData.country.cities.length > 1
-                ? "chevron_right" : (selected ? "check" : "")
-            title: modelData.kind === "best" ? "Best available" : place.name
-            subtitle: {
-                const data = modelData;
-                if (data.kind === "best")
-                    return "Recommended server in " + data.country.name;
-                if (selected)
-                    return "Connected via " + TailscaleService.activeMullvadNode.hostName;
-                const servers = Model.countLabel(place.nodes.length, "server", "servers");
-                if (data.kind === "city")
-                    return insideCountry ? servers : data.country.name + " • " + servers;
-                if (data.country.cities.length === 1)
-                    return data.country.cities[0].name + " • " + servers;
-                return Model.countLabel(data.country.cities.length, "city", "cities") + " • " + servers;
-            }
+            selected: Model.isLocationSelected(modelData, TailscaleService.activeMullvadNode)
+            dimmed: !modelData.place.best?.online
+            leadingText: modelData.nested ? "" : modelData.country.flag
+            leadingIcon: modelData.kind === "best" ? "bolt" : (modelData.kind === "country" ? "public" : "location_on")
+            trailingIcon: Model.hasCities(modelData) ? "chevron_right" : (selected ? "check" : "")
+            title: modelData.kind === "best" ? "Best available" : modelData.place.name
+            subtitle: Model.locationSubtitle(modelData, TailscaleService.activeMullvadNode)
             onActivated: {
                 list.select(index);
                 picker.activate(modelData);

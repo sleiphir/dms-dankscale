@@ -57,21 +57,11 @@ FocusScope {
             mullvadExpanded = !mullvadExpanded;
     }
 
-    function locationSelected(row) {
-        const active = TailscaleService.activeMullvadNode;
-        const nodes = row.kind === "city" ? row.city.nodes : row.country.nodes;
-        return !!active && nodes.some(node => node.id === active.id);
-    }
-
     function activateLocation(row) {
-        if (row.kind === "country" && row.country.cities.length > 1) {
+        if (Model.hasCities(row))
             expandedCountry = expandedCountry === row.country.id ? "" : row.country.id;
-            return;
-        }
-        if (locationSelected(row))
-            TailscaleService.setExitNode("", "");
         else
-            TailscaleService.selectExitNode(row.kind === "city" ? row.city.best : row.country.best);
+            TailscaleService.toggleMullvadLocation(row);
     }
 
     onQueryChanged: {
@@ -192,7 +182,7 @@ FocusScope {
                         width: row.width
                         text: TailscaleService.activeMullvadNode
                             ? "Mullvad: " + TailscaleService.activeMullvadNode.name
-                            : (browser.query ? "Mullvad exit nodes (" + Model.countLabel(browser.mullvad.length, "location", "locations") + " matching)"
+                            : (browser.query ? "Mullvad exit nodes (" + browser.mullvad.length + " matching)"
                                 : "Mullvad exit nodes (" + TailscaleService.mullvadCountries.length + " countries)")
                         iconName: browser.mullvadOpen ? "expand_less" : "expand_more"
                         backgroundColor: row.highlighted ? Theme.surfaceHover : Theme.surfaceContainerHighest
@@ -205,29 +195,20 @@ FocusScope {
                     id: locationRow
                     ExitOption {
                         readonly property var entry: row.modelData
-                        readonly property bool hasCities: entry.kind === "country" && entry.country.cities.length > 1
-                        readonly property var place: entry.kind === "city" ? entry.city : entry.country
                         width: row.width
                         height: browser.compact ? 44 : 52
+                        enabled: Model.canActivateLocation(entry, TailscaleService.activeMullvadNode)
                         highlighted: row.highlighted
-                        selected: browser.locationSelected(entry)
-                        dimmed: !place.best?.online
+                        selected: Model.isLocationSelected(entry, TailscaleService.activeMullvadNode)
+                        dimmed: !entry.place.best?.online
                         leadingText: entry.nested ? "" : entry.country.flag
                         leadingIcon: "location_on"
-                        trailingIcon: hasCities ? (browser.expandedCountry === entry.country.id ? "expand_less" : "expand_more")
+                        trailingIcon: Model.hasCities(entry)
+                            ? (browser.expandedCountry === entry.country.id ? "expand_less" : "expand_more")
                             : (selected ? "check" : "")
                         indent: entry.nested ? Theme.spacingL : 0
-                        title: place.name
-                        subtitle: {
-                            if (selected)
-                                return "Connected via " + TailscaleService.activeMullvadNode.hostName;
-                            const servers = Model.countLabel(place.nodes.length, "server", "servers");
-                            if (entry.kind === "city")
-                                return entry.nested ? servers : entry.country.name + " • " + servers;
-                            if (!hasCities)
-                                return entry.country.cities[0].name + " • " + servers;
-                            return Model.countLabel(entry.country.cities.length, "city", "cities") + " • " + servers;
-                        }
+                        title: entry.place.name
+                        subtitle: Model.locationSubtitle(entry, TailscaleService.activeMullvadNode)
                         onActivated: browser.activate(entry)
                     }
                 }

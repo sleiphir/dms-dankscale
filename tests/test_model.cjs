@@ -42,7 +42,7 @@ assert.equal(locations[0].ip, "100.64.0.10");
 assert.equal(model.matchesDevice(locations[0], "new york"), true);
 
 const node = (host, code, city, priority, online = true) =>
-    ({ id: host, name: host, hostName: host, online, location: { country: code, countryCode: code, city, priority } });
+    ({ id: host, name: city, hostName: host, dnsName: host + ".mullvad.ts.net", online, location: { country: code, countryCode: code, city, priority } });
 const grouped = model.groupMullvadByCountry([
     node("se-sto-1", "SE", "Stockholm", 300, false),
     node("se-sto-2", "SE", "Stockholm", 200),
@@ -50,7 +50,24 @@ const grouped = model.groupMullvadByCountry([
     node("jp-tyo-1", "JP", "Tokyo", 50)
 ]);
 assert.equal(grouped[1].cities[1].best.hostName, "se-sto-2");
-assert.equal(model.searchMullvad(grouped, "tyo")[0].city.name, "Tokyo");
+const search = query => Array.from(model.searchMullvad(grouped, query), row => row.id);
+assert.deepEqual(search("tokyo"), ["city:JP/Tokyo"]);
+assert.deepEqual(search("tyo"), ["server:jp-tyo-1"]);
+assert.deepEqual(search("se-sto"), ["server:se-sto-1", "server:se-sto-2"]);
+assert.deepEqual(search("se-sto-1.mullvad.ts.net"), ["server:se-sto-1"]);
+assert.deepEqual(search("net"), []);
+assert.deepEqual(search("mullvad"), search(""));
+const [server] = model.searchMullvad(grouped, "se-sto-1");
+assert.equal(server.place.best.hostName, "se-sto-1");
+assert.equal(model.canActivateLocation(server, null), false);
+assert.equal(model.canActivateLocation(server, server.place.best), true);
+const [city] = model.searchMullvad(grouped, "stockholm");
+assert.equal(model.canActivateLocation(city, null), true);
+assert.equal(model.isLocationSelected(city, server.place.best), true);
+assert.equal(model.isLocationSelected(city, null), false);
+const best = model.countryRows(grouped[1])[0];
+assert.equal(best.place.best.hostName, "se-sto-2");
+assert.equal(model.isLocationSelected(best, best.place.best), false);
 assert.equal(model.expandMullvadRows(model.searchMullvad(grouped, ""), "SE").length, 4);
 
 console.log("Device, Taildrop, account, and Mullvad model checks passed.");

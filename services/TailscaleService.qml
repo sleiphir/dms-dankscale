@@ -288,6 +288,15 @@ Singleton {
             setExitNode(toggle === true && isExitNodeSelected(device) ? "" : target, device.name);
     }
 
+    function toggleMullvadLocation(row) {
+        if (!Model.canActivateLocation(row, activeMullvadNode))
+            return;
+        if (Model.isLocationSelected(row, activeMullvadNode))
+            setExitNode("", "");
+        else
+            selectExitNode(row.place.best);
+    }
+
     function setExitNode(ip, name) {
         runAction(["tailscale", "set", "--exit-node=" + ip], ip ? "Exit node: " + name : "Exit node disabled");
     }
